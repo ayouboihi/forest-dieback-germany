@@ -1,0 +1,24 @@
+name: forest-dieback
+channels: [conda-forge]
+dependencies:
+  - python=3.11
+  - numpy
+  - pandas
+  - xarray
+  - dask
+  - rasterio
+  - rioxarray
+  - pyproj
+  - scipy
+  - scikit-learn
+  - xgboost
+  - matplotlib
+  - pystac-client
+  - planetary-computer
+  - stackstac
+  - joblib
+  - pip
+  - pip:
+      - shap
+      - torch
+      - pytest

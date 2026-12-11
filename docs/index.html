@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waldsterben 2.0: forest loss in six German low-mountain regions, 2018-2025</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root { --bg:#0f1412; --panel:#171e1b; --ink:#e8efe9; --mute:#9fb0a6; --acc:#f59e0b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:22px 28px 10px; }
+  h1 { margin:0 0 4px; font-size:22px; }
+  header p { margin:0; color:var(--mute); max-width:900px; }
+  .wrap { display:grid; grid-template-columns: 1fr 340px; gap:16px; padding:12px 28px 28px; }
+  #map { height:72vh; border-radius:10px; }
+  aside { background:var(--panel); border-radius:10px; padding:16px; }
+  aside h2 { font-size:15px; margin:0 0 10px; }
+  .reg { cursor:pointer; padding:8px 10px; border-radius:8px; margin-bottom:4px; display:flex; justify-content:space-between; }
+  .reg:hover, .reg.on { background:#22302a; }
+  .reg b { color:var(--acc); }
+  .legend { display:flex; flex-wrap:wrap; gap:6px; margin:14px 0 6px; font-size:12px; color:var(--mute); }
+  .legend span { display:inline-flex; align-items:center; gap:4px; }
+  .legend i { width:12px; height:12px; border-radius:2px; display:inline-block; }
+  .bars { display:flex; align-items:flex-end; gap:4px; height:90px; margin-top:12px; }
+  .bars div { flex:1; border-radius:3px 3px 0 0; position:relative; }
+  .bars small { position:absolute; bottom:-18px; left:50%; transform:translateX(-50%); font-size:10px; color:var(--mute); }
+  .note { font-size:12px; color:var(--mute); margin-top:30px; }
+  label { font-size:13px; color:var(--mute); }
+  a { color:var(--acc); }
+  @media (max-width: 860px) { .wrap { grid-template-columns:1fr; } #map { height:60vh; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Waldsterben 2.0 &mdash; forest loss in Germany's low mountains, 2018&ndash;2025</h1>
+  <p>Year of forest loss at 20 m, mapped from Sentinel-2 summer composites with a LSTM model
+  (validated on regions the model never saw: loss F1 0.73, loss year within &plusmn;1 year for 70% of loss pixels).
+  Click a region to zoom.</p>
+</header>
+<div class="wrap">
+  <div id="map"></div>
+  <aside>
+    <h2>Regions &middot; forest lost 2018&ndash;2025</h2>
+    <div id="regs"></div>
+    <div class="legend" id="legend"></div>
+    <label><input type="range" id="op" min="0" max="100" value="85"> overlay opacity</label>
+    <h2 style="margin-top:16px" id="bt">Loss per year</h2>
+    <div class="bars" id="bars"></div>
+    <p class="note">Data: Copernicus Sentinel-2 L2A (ESA, via Microsoft Planetary Computer), Hansen Global Forest Change v1.13
+    (training labels), ESA WorldCover 2020, Copernicus DEM, DWD Climate Data Center.
+    Code: <a href="https://github.com/ayouboihi/forest-dieback-germany">github.com/ayouboihi/forest-dieback-germany</a></p>
+  </aside>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const B = {"harz": [[51.716619935662756, 10.494441151048239], [51.88355383340856, 10.756320685671298]], "sauerland": [[51.358218420929624, 8.046284632946065], [51.52201653349203, 8.302404043530851]], "thueringer_wald": [[50.61635915846249, 10.544398703433083], [50.78381835608493, 10.806140633482043]], "pfaelzerwald": [[49.277618958062114, 7.745704374847228], [49.442689515730414, 8.003313307896077]], "schwarzwald": [[48.44858722113196, 8.197274460847842], [48.611629570737, 8.45161386101806]], "bayerischer_wald": [[48.87677314667877, 13.344471884941418], [49.043450006038626, 13.60455105049273]]}, S = {"bayerischer_wald": {"name": "Bayerischer Wald", "forest": 201, "loss": 15.5, "pct": 7.7, "by_year": {"2018": 0.2, "2019": 0.7, "2020": 4.2, "2021": 2.8, "2022": 0.6, "2023": 3.2, "2024": 2.8, "2025": 1.0}}, "harz": {"name": "Harz", "forest": 228, "loss": 136.9, "pct": 60.2, "by_year": {"2018": 3.1, "2019": 16.7, "2020": 48.6, "2021": 49.4, "2022": 8.2, "2023": 9.6, "2024": 1.2, "2025": 0.1}}, "pfaelzerwald": {"name": "Pf\u00e4lzerwald", "forest": 304, "loss": 7.2, "pct": 2.4, "by_year": {"2018": 0.2, "2019": 1.5, "2020": 1.1, "2021": 1.4, "2022": 0.3, "2023": 1.4, "2024": 1.0, "2025": 0.4}}, "sauerland": {"name": "Sauerland (Arnsberger Wald)", "forest": 174, "loss": 71.3, "pct": 41.0, "by_year": {"2018": 1.3, "2019": 9.2, "2020": 33.1, "2021": 23.2, "2022": 2.8, "2023": 1.6, "2024": 0.1, "2025": 0.0}}, "schwarzwald": {"name": "Nordschwarzwald", "forest": 257, "loss": 19.0, "pct": 7.4, "by_year": {"2018": 0.1, "2019": 1.6, "2020": 4.9, "2021": 3.1, "2022": 0.8, "2023": 4.3, "2024": 3.0, "2025": 1.1}}, "thueringer_wald": {"name": "Th\u00fcringer Wald", "forest": 248, "loss": 31.1, "pct": 12.5, "by_year": {"2018": 0.6, "2019": 1.5, "2020": 3.6, "2021": 3.8, "2022": 1.6, "2023": 8.1, "2024": 9.1, "2025": 2.9}}}, COL = ["#f8cd37", "#fa9506", "#e9622a", "#c83e4b", "#9c2963", "#6d186e", "#3e0966", "#0f092d"], YRS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
+const map = L.map('map', { zoomSnap: 0.25 });
+const dark = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+  { attribution: 'Esri, HERE, Garmin, &copy; OpenStreetMap contributors', maxZoom: 16 }).addTo(map);
+const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+  { attribution: 'Esri World Imagery', maxZoom: 18 });
+const layers = {};
+const all = L.latLngBounds([]);
+for (const r in B) {
+  layers[r] = L.imageOverlay('img/' + r + '.png', B[r], { opacity: .85, interactive: false }).addTo(map);
+  L.rectangle(B[r], { color: '#f59e0b', weight: 1, fill: false }).addTo(map).bindTooltip(S[r].name);
+  all.extend(B[r]);
+}
+L.control.layers({ 'Dark': dark, 'Satellite': sat }).addTo(map);
+map.fitBounds(all, { padding: [20, 20] });
+const regs = document.getElementById('regs');
+Object.entries(S).sort((a, b) => b[1].pct - a[1].pct).forEach(([r, s]) => {
+  const d = document.createElement('div');
+  d.className = 'reg';
+  d.innerHTML = `<span>${s.name}</span><span><b>${s.pct}%</b> &middot; ${s.loss} km&sup2;</span>`;
+  d.onclick = () => { document.querySelectorAll('.reg').forEach(x => x.classList.remove('on'));
+                      d.classList.add('on'); map.flyToBounds(B[r], { duration: .8 }); bars(r); };
+  regs.appendChild(d);
+});
+document.getElementById('legend').innerHTML = YRS.map((y, i) => `<span><i style="background:${COL[i]}"></i>${y}</span>`).join('')
+  + '<span><i style="background:rgba(46,125,50,.6)"></i>forest</span>';
+document.getElementById('op').oninput = e => Object.values(layers).forEach(l => l.setOpacity(e.target.value / 100));
+function bars(r) {
+  const s = S[r], v = YRS.map(y => s.by_year[y] || 0), mx = Math.max(...v, 1);
+  document.getElementById('bt').textContent = 'Loss per year (km²): ' + s.name;
+  document.getElementById('bars').innerHTML = v.map((x, i) =>
+    `<div title="${YRS[i]}: ${x} km²" style="height:${100 * x / mx}%;background:${COL[i]}"><small>${String(YRS[i]).slice(2)}</small></div>`).join('');
+}
+bars(Object.entries(S).sort((a, b) => b[1].pct - a[1].pct)[0][0]);
+</script>
+</body>
+</html>
